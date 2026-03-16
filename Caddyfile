@@ -1,0 +1,53 @@
+{
+    # Global options
+    email {$CADDY_EMAIL:admin@example.com}
+    admin off
+    # Disable automatic HTTPS for local development
+    auto_https off
+}
+
+# Listen on HTTP port explicitly
+:80 {
+    # Security headers
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    # API routes - proxy to backend
+    handle /api/* {
+        reverse_proxy backend:8080 {
+            # Health check
+            health_uri /api/health
+            health_interval 30s
+            health_timeout 5s
+
+            # Load balancing (for multiple backend instances)
+            lb_policy round_robin
+
+            # Headers
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+        }
+    }
+
+    # Frontend SPA
+    handle {
+        reverse_proxy frontend:80 {
+            header_up Host {host}
+        }
+    }
+
+    # Compression
+    encode gzip zstd
+
+    # Logging
+    log {
+        output stdout
+        format console
+        level INFO
+    }
+}
