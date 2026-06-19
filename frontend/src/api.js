@@ -83,3 +83,21 @@ export async function fetchAuditLog() {
   if (!r.ok) throw new Error('Нет доступа');
   return r.json();
 }
+
+export async function grantPermission(userId, permission) {
+  const r = await fetch(`${API_BASE}/admin/users/${userId}/permissions`, {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ permission }),
+  });
+  if (!r.ok) { const e = await r.json(); throw new Error(e.error || 'Ошибка'); }
+  return r.json();
+}
+
+export async function revokePermission(userId, permission) {
+  const r = await fetch(`${API_BASE}/admin/users/${userId}/permissions/${permission}`, {
+    method: 'DELETE', credentials: 'include',
+  });
+  if (!r.ok) { const e = await r.json(); throw new Error(e.error || 'Ошибка'); }
+  return r.json();
+}

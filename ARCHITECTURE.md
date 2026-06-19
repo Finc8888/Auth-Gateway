@@ -205,6 +205,10 @@ GET    /api/admin/audit             → 200 [{ id, user_id, username, action, ta
 
 ## 6. Потоки аутентификации
 
+> **Регистрация и вход для всех проектов** (Gladys Chat, Job Statistics, Gladys Blog) осуществляется
+> централизованно через **Dashboard UI** (Productivity Dashboard). Auth Gateway — единый источник
+> истинности для пользователей. Downstream-проекты хранят `auth_user_id` для привязки данных к пользователю.
+
 ### 6.1 Регистрация / Вход
 
 ```mermaid
@@ -412,3 +416,23 @@ flowchart LR
     M2 --> M3["003_sessions.sql<br/>sessions table"]
     M3 --> M4["004_audit_log.sql<br/>audit_log table"]
 ```
+
+---
+
+## 12. Downstream-проекты (интеграция)
+
+Auth Gateway — единый центр аутентификации. Все проекты, доступные через Dashboard UI, используют его для регистрации и входа.
+
+| Проект | Связь с Auth DB | Статус |
+|--------|----------------|--------|
+| **Gladys Chat** | `users.auth_user_id` → Auth `users.id` | Реализовано (миграция `002_centralize_auth.sql`) |
+| **Job Statistics** | `users.auth_user_id` → Auth `users.id` | Реализовано (миграция `003_add_users.sql`) |
+| **Gladys Blog** | Не требуется (статический контент) | Доступ контролируется через `forward_auth` |
+
+### RBAC в Job Statistics
+
+Справочные данные (Companies, Skills, Locations) — мутации только для `admin`.
+Пользовательские данные (Jobs) — изолированы по `user_id`, user видит/редактирует только свои.
+При удалении пользователя вакансии остаются с `user_id = NULL` (ON DELETE SET NULL).
+
+Caddy Gateway передаёт `X-Auth-User` и `X-Auth-Role` во все downstream-сервисы через `forward_auth`.

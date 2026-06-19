@@ -6,12 +6,28 @@ import {
   updateUserRole,
   fetchStats,
   fetchAuditLog,
+  grantPermission,
+  revokePermission,
   escHtml,
 } from './api.js';
+
+const ALL_PERMISSIONS = [
+  { id: 'dashboard',        label: 'Dashboard' },
+  { id: 'blog',             label: 'Blog' },
+  { id: 'jobs',             label: 'Jobs' },
+  { id: 'chat',             label: 'Chat' },
+  { id: 'sketchbook',       label: 'Sketchbook' },
+  { id: 'admin',            label: 'Admin' },
+  { id: 'widget_settings',  label: 'Виджеты' },
+];
+
+// Core permissions that cannot be revoked from admin users
+const ADMIN_PROTECTED_PERMS = new Set(['dashboard', 'admin', 'widget_settings']);
 
 let currentTab = 'users';
 let appEl = null;
 let currentUser = null;
+let hideDeleted = true;
 
 export function renderAdminPanel(app, user) {
   appEl = app;
@@ -26,14 +42,14 @@ function isGatewayMode() {
 }
 
 function renderShell() {
-  const dashLink = isGatewayMode()
-    ? '<a href="/" class="btn-back-dashboard">← Dashboard</a>' : '';
+  const logoLink = isGatewayMode()
+    ? '<a href="/" title="Gladys Dashboard" style="display:inline-flex"><img src="/img/logo.png" alt="Gladys" style="width:32px;height:32px;border-radius:6px;object-fit:cover"></a>' : '';
 
   appEl.innerHTML = `
     <div class="admin-header">
       <div class="admin-header-left">
-        ${dashLink}
-        <h1 class="admin-title">Админ-панель</h1>
+        ${logoLink}
+        <h1 class="admin-title" style="font-family:'Orbitron',sans-serif;background:linear-gradient(135deg,#06b6d4,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;letter-spacing:1px">Админ-панель</h1>
       </div>
       <div class="admin-header-right">
         <span class="admin-user">${escHtml(currentUser.username)}</span>
@@ -175,7 +191,14 @@ async function loadUsersTable() {
       return;
     }
 
+    const filtered = hideDeleted ? users.filter(u => !u.deleted_at) : users;
+    const deletedCount = users.filter(u => !!u.deleted_at).length;
+
     wrap.innerHTML = `
+      ${deletedCount > 0 ? `<label class="toggle-deleted">
+        <input type="checkbox" id="toggle-deleted" ${hideDeleted ? '' : 'checked'} />
+        <span>Показать удалённых (${deletedCount})</span>
+      </label>` : ''}
       <table class="data-table">
         <thead>
           <tr>
@@ -183,32 +206,52 @@ async function loadUsersTable() {
             <th>Имя</th>
             <th>Email</th>
             <th>Роль</th>
+            <th>Разрешения</th>
             <th>Создан</th>
             <th>Статус</th>
             <th>Действия</th>
           </tr>
         </thead>
         <tbody>
-          ${users.map((u) => {
+          ${filtered.map((u) => {
             const isDeleted = !!u.deleted_at;
-            const roleClass = u.role === 'admin' ? 'badge-admin' : 'badge-user';
+            const isAdmin = u.role === 'admin';
+            const isSelf = !!u.is_self;
+            const roleClass = isAdmin ? 'badge-admin' : 'badge-user';
             const statusClass = isDeleted ? 'badge-deleted' : 'badge-active';
             const statusText = isDeleted ? 'Удалён' : 'Активен';
-            const newRole = u.role === 'admin' ? 'user' : 'admin';
+            const newRole = isAdmin ? 'user' : 'admin';
             return `
               <tr class="${isDeleted ? 'row-deleted' : ''}">
                 <td>${u.id}</td>
-                <td>${escHtml(u.username)}</td>
+                <td>${escHtml(u.username)}${isSelf ? ' <span class="badge badge-self">вы</span>' : ''}</td>
                 <td>${escHtml(u.email)}</td>
                 <td><span class="badge ${roleClass}">${escHtml(u.role)}</span></td>
+                <td>
+                  <div class="perm-checkboxes" data-user-id="${u.id}" data-user-role="${u.role}">
+                    <div class="perm-bulk-actions">
+                      <button class="perm-bulk-btn" data-bulk="all" ${isDeleted ? 'disabled' : ''}>Все</button>
+                      <button class="perm-bulk-btn" data-bulk="none" ${isDeleted ? 'disabled' : ''}>Снять</button>
+                    </div>
+                    ${ALL_PERMISSIONS.filter(p => p.id !== 'admin').map(p => {
+                      const has = u.permissions && u.permissions.includes(p.id);
+                      const isProtected = isAdmin && ADMIN_PROTECTED_PERMS.has(p.id);
+                      return `<label class="perm-cb-label ${isProtected ? 'perm-locked' : ''}" title="${isProtected ? 'Защищено для admin' : escHtml(p.label)}">
+                        <input type="checkbox" class="perm-cb" data-perm="${p.id}" ${has ? 'checked' : ''} ${isDeleted || isProtected ? 'disabled' : ''} />
+                        <span>${escHtml(p.label)}</span>
+                        ${isProtected ? '<svg class="lock-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>' : ''}
+                      </label>`;
+                    }).join('')}
+                  </div>
+                </td>
                 <td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td>
                 <td><span class="badge ${statusClass}">${statusText}</span></td>
                 <td class="actions-cell">
                   ${!isDeleted ? `
-                    <button class="btn-sm btn-primary" data-action="role" data-id="${u.id}" data-role="${newRole}">
+                    <button class="btn-sm btn-primary" data-action="role" data-id="${u.id}" data-role="${newRole}" ${isSelf ? 'disabled title="Нельзя менять свою роль"' : ''}>
                       ${newRole === 'admin' ? 'Сделать admin' : 'Сделать user'}
                     </button>
-                    <button class="btn-sm btn-danger" data-action="delete" data-id="${u.id}">
+                    <button class="btn-sm btn-danger" data-action="delete" data-id="${u.id}" ${isSelf ? 'disabled title="Нельзя удалить себя"' : ''}>
                       Удалить
                     </button>
                   ` : '<span class="text-muted">—</span>'}
@@ -242,6 +285,65 @@ async function loadUsersTable() {
         }
       });
     });
+
+    // Permission checkboxes
+    wrap.querySelectorAll('.perm-cb').forEach((cb) => {
+      cb.addEventListener('change', async () => {
+        const userId = cb.closest('.perm-checkboxes').dataset.userId;
+        const perm = cb.dataset.perm;
+        cb.disabled = true;
+        try {
+          if (cb.checked) {
+            await grantPermission(userId, perm);
+          } else {
+            await revokePermission(userId, perm);
+          }
+        } catch (err) {
+          cb.checked = !cb.checked; // revert
+          alert(err.message);
+        }
+        cb.disabled = false;
+      });
+    });
+
+    // Bulk select/deselect all permissions
+    wrap.querySelectorAll('.perm-bulk-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const container = btn.closest('.perm-checkboxes');
+        const userId = container.dataset.userId;
+        const userRole = container.dataset.userRole;
+        const checkAll = btn.dataset.bulk === 'all';
+        const checkboxes = container.querySelectorAll('.perm-cb');
+        btn.disabled = true;
+        for (const cb of checkboxes) {
+          // Skip protected permissions for admin users
+          if (userRole === 'admin' && ADMIN_PROTECTED_PERMS.has(cb.dataset.perm)) continue;
+          if (cb.checked === checkAll) continue;
+          cb.disabled = true;
+          try {
+            if (checkAll) {
+              await grantPermission(userId, cb.dataset.perm);
+            } else {
+              await revokePermission(userId, cb.dataset.perm);
+            }
+            cb.checked = checkAll;
+          } catch (err) {
+            alert(err.message);
+          }
+          cb.disabled = false;
+        }
+        btn.disabled = false;
+      });
+    });
+
+    // Toggle deleted users visibility
+    const toggleEl = document.getElementById('toggle-deleted');
+    if (toggleEl) {
+      toggleEl.addEventListener('change', () => {
+        hideDeleted = !toggleEl.checked;
+        loadUsersTable();
+      });
+    }
   } catch (err) {
     wrap.innerHTML = `<div class="alert alert-error">${escHtml(err.message)}</div>`;
   }

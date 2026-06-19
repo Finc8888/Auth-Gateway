@@ -52,6 +52,9 @@ func main() {
 	adminMux.HandleFunc("PATCH /api/admin/users/{id}/role", handlers.UpdateRole(db))
 	adminMux.HandleFunc("GET /api/admin/stats", handlers.GetStats(db))
 	adminMux.HandleFunc("GET /api/admin/audit", handlers.GetAuditLog(db))
+	adminMux.HandleFunc("GET /api/admin/users/{id}/permissions", handlers.GetUserPermissions(db))
+	adminMux.HandleFunc("POST /api/admin/users/{id}/permissions", handlers.GrantPermission(db))
+	adminMux.HandleFunc("DELETE /api/admin/users/{id}/permissions/{perm}", handlers.RevokePermission(db))
 
 	// Wrap admin routes with auth + role middleware
 	mux.Handle("/api/admin/", middleware.RequireAuth(db, cfg, middleware.RequireRole("admin", adminMux)))

@@ -3,16 +3,36 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
 	"economicon/internal/config"
+	"economicon/internal/middleware"
 	"economicon/internal/models"
 )
 
+// adminProtectedPermissions — permissions that cannot be revoked from admin users.
+// Removing these would lock admin out of the system.
+var adminProtectedPermissions = map[string]bool{
+	"dashboard":       true,
+	"admin":           true,
+	"widget_settings": true,
+}
+
+func isAdminUser(db *sql.DB, userID int64) bool {
+	var role string
+	err := db.QueryRow("SELECT role FROM users WHERE id = ? AND deleted_at IS NULL", userID).Scan(&role)
+	return err == nil && role == "admin"
+}
+
 func GetUsers(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		claims := middleware.GetClaims(r)
+
 		rows, err := db.Query(`
 			SELECT id, username, email, role, created_at, deleted_at
 			FROM users
@@ -30,12 +50,15 @@ func GetUsers(db *sql.DB) http.HandlerFunc {
 			if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.Role, &u.CreatedAt, &u.DeletedAt); err != nil {
 				continue
 			}
+			perms := getUserPermissions(db, u.ID)
 			entry := map[string]interface{}{
-				"id":         u.ID,
-				"username":   u.Username,
-				"email":      u.Email,
-				"role":       u.Role,
-				"created_at": u.CreatedAt,
+				"id":          u.ID,
+				"username":    u.Username,
+				"email":       u.Email,
+				"role":        u.Role,
+				"permissions": perms,
+				"created_at":  u.CreatedAt,
+				"is_self":     claims != nil && claims.UserID == u.ID,
 			}
 			if u.DeletedAt.Valid {
 				entry["deleted_at"] = u.DeletedAt.Time
@@ -59,6 +82,13 @@ func DeleteUser(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		// Prevent admin from deleting themselves
+		claims := middleware.GetClaims(r)
+		if claims != nil && claims.UserID == id {
+			jsonError(w, "Cannot delete your own account", http.StatusForbidden)
+			return
+		}
+
 		_, err = db.Exec("UPDATE users SET deleted_at = NOW() WHERE id = ?", id)
 		if err != nil {
 			jsonError(w, "Database error", http.StatusInternalServerError)
@@ -68,11 +98,34 @@ func DeleteUser(db *sql.DB) http.HandlerFunc {
 		// Delete active sessions for the user
 		db.Exec("DELETE FROM sessions WHERE user_id = ?", id)
 
+		// Notify downstream services to delete user data
+		notifyDownstreamDeletion(id)
+
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"message": "User deleted successfully",
 		})
 	}
+}
+
+func notifyDownstreamDeletion(userID int64) {
+	chatAPI := os.Getenv("CHAT_API_URL")
+	if chatAPI == "" {
+		chatAPI = "http://gladys-chat-api:8082"
+	}
+	url := fmt.Sprintf("%s/internal/users/%d", chatAPI, userID)
+	req, err := http.NewRequest("DELETE", url, nil)
+	if err != nil {
+		log.Printf("Failed to create chat cleanup request: %v", err)
+		return
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		log.Printf("Failed to notify Chat API of user deletion (id=%d): %v", userID, err)
+		return
+	}
+	resp.Body.Close()
+	log.Printf("Chat API notified of user deletion (id=%d): status %d", userID, resp.StatusCode)
 }
 
 func GetStats(db *sql.DB) http.HandlerFunc {
@@ -165,6 +218,13 @@ func UpdateRole(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
+		// Prevent admin from demoting themselves
+		claims := middleware.GetClaims(r)
+		if claims != nil && claims.UserID == id {
+			jsonError(w, "Cannot change your own role", http.StatusForbidden)
+			return
+		}
+
 		var req struct {
 			Role string `json:"role"`
 		}
@@ -194,6 +254,74 @@ func UpdateRole(db *sql.DB) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]string{
 			"message": "Role updated successfully",
 		})
+	}
+}
+
+func GetUserPermissions(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			jsonError(w, "Invalid user ID", http.StatusBadRequest)
+			return
+		}
+		perms := getUserPermissions(db, id)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(perms)
+	}
+}
+
+func GrantPermission(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			jsonError(w, "Invalid user ID", http.StatusBadRequest)
+			return
+		}
+
+		var req struct {
+			Permission string `json:"permission"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			jsonError(w, "Invalid request body", http.StatusBadRequest)
+			return
+		}
+
+		validPerms := map[string]bool{"dashboard": true, "chat": true, "jobs": true, "blog": true, "admin": true, "widget_settings": true, "sketchbook": true}
+		if !validPerms[req.Permission] {
+			jsonError(w, "Invalid permission", http.StatusBadRequest)
+			return
+		}
+
+		grantPermission(db, id, req.Permission)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"message": "Permission granted"})
+	}
+}
+
+func RevokePermission(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			jsonError(w, "Invalid user ID", http.StatusBadRequest)
+			return
+		}
+
+		perm := r.PathValue("perm")
+
+		// Protect core permissions for admin users
+		if adminProtectedPermissions[perm] && isAdminUser(db, id) {
+			jsonError(w, fmt.Sprintf("Cannot revoke '%s' from admin user", perm), http.StatusForbidden)
+			return
+		}
+
+		db.Exec(`DELETE FROM user_permissions WHERE user_id = ? AND permission = ?`, id, perm)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{"message": "Permission revoked"})
 	}
 }
 

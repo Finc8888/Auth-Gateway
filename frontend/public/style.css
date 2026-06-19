@@ -405,10 +405,91 @@ body {
   opacity: 0.5;
 }
 
+.toggle-deleted {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-bottom: 10px;
+}
+.toggle-deleted input {
+  accent-color: var(--primary);
+}
+
 .actions-cell {
   display: flex;
   gap: 0.35rem;
   flex-wrap: wrap;
+}
+
+.perm-checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.perm-cb-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.perm-cb-label span {
+  user-select: none;
+}
+.perm-cb {
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+.perm-bulk-actions {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+  width: 100%;
+}
+.perm-bulk-btn {
+  font-size: 0.7rem;
+  padding: 1px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.perm-bulk-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.perm-bulk-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.perm-locked {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.perm-locked input {
+  cursor: not-allowed;
+}
+.lock-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.badge-self {
+  background: rgba(234, 179, 8, 0.2);
+  color: #eab308;
+  font-size: 0.65rem;
+  padding: 0.1rem 0.4rem;
+}
+.btn-sm:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .text-muted {
@@ -435,6 +516,12 @@ body {
 .badge-user {
   background: rgba(100, 116, 139, 0.2);
   color: var(--text-muted);
+}
+
+.badge-perm {
+  background: rgba(139, 92, 246, 0.15);
+  color: #a78bfa;
+  margin: 1px 2px;
 }
 
 .badge-active {

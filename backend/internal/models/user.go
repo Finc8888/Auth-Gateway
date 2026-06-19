@@ -30,3 +30,10 @@ func (u *User) CheckPassword(password string) bool {
 	err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password))
 	return err == nil
 }
+
+type Permission struct {
+	ID         int64     `json:"id"`
+	UserID     int64     `json:"user_id"`
+	Permission string    `json:"permission"`
+	GrantedAt  time.Time `json:"granted_at"`
+}
