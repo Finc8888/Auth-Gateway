@@ -4,6 +4,7 @@ import {
   createUser,
   deleteUser,
   updateUserRole,
+  resetUserPassword,
   fetchStats,
   fetchAuditLog,
   grantPermission,
@@ -248,6 +249,9 @@ async function loadUsersTable() {
                 <td><span class="badge ${statusClass}">${statusText}</span></td>
                 <td class="actions-cell">
                   ${!isDeleted ? `
+                    <button class="btn-sm btn-primary" data-action="password" data-id="${u.id}" data-email="${escHtml(u.email)}" title="Сбросить пароль: пользователь будет разлогинен">
+                      Пароль
+                    </button>
                     <button class="btn-sm btn-primary" data-action="role" data-id="${u.id}" data-role="${newRole}" ${isSelf ? 'disabled title="Нельзя менять свою роль"' : ''}>
                       ${newRole === 'admin' ? 'Сделать admin' : 'Сделать user'}
                     </button>
@@ -271,6 +275,24 @@ async function loadUsersTable() {
         } catch (err) {
           alert(err.message);
         }
+      });
+    });
+
+    wrap.querySelectorAll('[data-action="password"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const email = btn.dataset.email;
+        const newPass = prompt(`Новый пароль для ${email} (мин. 6 символов):`);
+        if (newPass === null) return;
+        if (newPass.length < 6) { alert('Пароль слишком короткий (мин. 6 символов)'); return; }
+        if (!confirm(`Сбросить пароль для ${email}?\n\nВсе сессии пользователя будут завершены — ему нужно будет войти заново.`)) return;
+        btn.disabled = true;
+        try {
+          await resetUserPassword(btn.dataset.id, newPass);
+          alert(`Пароль для ${email} изменён. Все сессии пользователя завершены.`);
+        } catch (err) {
+          alert(err.message);
+        }
+        btn.disabled = false;
       });
     });
 

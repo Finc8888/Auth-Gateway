@@ -52,6 +52,7 @@ func main() {
 	adminMux.HandleFunc("PATCH /api/admin/users/{id}/role", handlers.UpdateRole(db))
 	adminMux.HandleFunc("GET /api/admin/stats", handlers.GetStats(db))
 	adminMux.HandleFunc("GET /api/admin/audit", handlers.GetAuditLog(db))
+	adminMux.HandleFunc("PATCH /api/admin/users/{id}/password", handlers.AdminResetPassword(db, cfg))
 	adminMux.HandleFunc("GET /api/admin/users/{id}/permissions", handlers.GetUserPermissions(db))
 	adminMux.HandleFunc("POST /api/admin/users/{id}/permissions", handlers.GrantPermission(db))
 	adminMux.HandleFunc("DELETE /api/admin/users/{id}/permissions/{perm}", handlers.RevokePermission(db))
@@ -64,6 +65,11 @@ func main() {
 	stateMux.HandleFunc("GET /api/state", handlers.GetState(cfg))
 	stateMux.HandleFunc("PUT /api/state", handlers.PutState(cfg))
 	mux.Handle("/api/state", middleware.RequireAuth(db, cfg, stateMux))
+
+	// Self-service password change (session-authenticated)
+	passwordMux := http.NewServeMux()
+	passwordMux.HandleFunc("POST /api/auth/password", handlers.ChangeOwnPassword(db, cfg))
+	mux.Handle("/api/auth/password", middleware.RequireAuth(db, cfg, passwordMux))
 
 	// Notification center: /api/notify — token-guarded ingest (cron relay),
 	// /api/notifications[/read] — session-authenticated for the frontend.

@@ -101,3 +101,13 @@ export async function revokePermission(userId, permission) {
   if (!r.ok) { const e = await r.json(); throw new Error(e.error || 'Ошибка'); }
   return r.json();
 }
+
+export async function resetUserPassword(userId, password) {
+  const r = await fetch(`${API_BASE}/admin/users/${userId}/password`, {
+    method: 'PATCH', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  if (!r.ok) { const e = await r.json(); throw new Error(e.error || 'Ошибка'); }
+  return r.json();
+}
