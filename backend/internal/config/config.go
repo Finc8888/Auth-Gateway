@@ -10,6 +10,7 @@ type Config struct {
 	DatabaseURL string
 	JWTSecret   string
 	Environment string
+	StateDir    string
 }
 
 func Load() *Config {
@@ -27,6 +28,7 @@ func Load() *Config {
 		DatabaseURL: databaseURL,
 		JWTSecret:   getEnv("JWT_SECRET", ""),
 		Environment: getEnv("ENVIRONMENT", "production"),
+		StateDir:    getEnv("STATE_DIR", "./state"),
 	}
 }
 

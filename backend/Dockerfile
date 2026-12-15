@@ -13,12 +13,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o server ./cmd/serv
 
 FROM alpine:latest
 
-RUN apk --no-cache add ca-certificates
+RUN apk --no-cache add ca-certificates && adduser -D -u 1000 app
 
-WORKDIR /root/
+WORKDIR /srv/app
 
 COPY --from=builder /app/server .
 COPY --from=builder /app/migrations ./migrations
+
+USER app
 
 EXPOSE 8080
 

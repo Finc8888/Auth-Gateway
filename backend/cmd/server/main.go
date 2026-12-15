@@ -59,6 +59,12 @@ func main() {
 	// Wrap admin routes with auth + role middleware
 	mux.Handle("/api/admin/", middleware.RequireAuth(db, cfg, middleware.RequireRole("admin", adminMux)))
 
+	// User cloud state (protected — any authenticated user, own file only)
+	stateMux := http.NewServeMux()
+	stateMux.HandleFunc("GET /api/state", handlers.GetState(cfg))
+	stateMux.HandleFunc("PUT /api/state", handlers.PutState(cfg))
+	mux.Handle("/api/state", middleware.RequireAuth(db, cfg, stateMux))
+
 	handler := middleware.CORS(
 		middleware.Logger(
 			middleware.RateLimit(mux),
