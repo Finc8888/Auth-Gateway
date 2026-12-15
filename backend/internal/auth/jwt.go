@@ -1,7 +1,9 @@
 package auth
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -18,6 +20,19 @@ type Claims struct {
 	Role     string `json:"role"`
 }
 
+// randomJTI returns a random nonce for the jti claim. Without it two logins
+// of the same user within one second produce identical tokens (iat has second
+// precision) and collide on sessions.token_hash UNIQUE.
+func randomJTI() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		// Криптографический rand не должен падать; но не паникуем —
+		// fallback на время с наносекундной точностью лучше, чем 500.
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
 func SignToken(user *models.User, secret string) (string, error) {
 	now := time.Now()
 	claims := Claims{
@@ -25,6 +40,7 @@ func SignToken(user *models.User, secret string) (string, error) {
 			ExpiresAt: jwt.NewNumericDate(now.Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(now),
 			Subject:   fmt.Sprintf("%d", user.ID),
+			ID:        randomJTI(),
 		},
 		UserID:   user.ID,
 		Username: user.Username,
