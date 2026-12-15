@@ -65,6 +65,15 @@ func main() {
 	stateMux.HandleFunc("PUT /api/state", handlers.PutState(cfg))
 	mux.Handle("/api/state", middleware.RequireAuth(db, cfg, stateMux))
 
+	// Notification center: /api/notify — token-guarded ingest (cron relay),
+	// /api/notifications[/read] — session-authenticated for the frontend.
+	mux.HandleFunc("POST /api/notify", handlers.PostNotify(cfg))
+	notifyMux := http.NewServeMux()
+	notifyMux.HandleFunc("GET /api/notifications", handlers.GetNotifications(cfg))
+	notifyMux.HandleFunc("POST /api/notifications/read", handlers.PostNotificationsRead(cfg))
+	mux.Handle("/api/notifications", middleware.RequireAuth(db, cfg, notifyMux))
+	mux.Handle("/api/notifications/", middleware.RequireAuth(db, cfg, notifyMux))
+
 	handler := middleware.CORS(
 		middleware.Logger(
 			middleware.RateLimit(mux),

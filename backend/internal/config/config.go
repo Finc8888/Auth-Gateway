@@ -6,11 +6,12 @@ import (
 )
 
 type Config struct {
-	Port        string
-	DatabaseURL string
-	JWTSecret   string
-	Environment string
-	StateDir    string
+	Port         string
+	DatabaseURL  string
+	JWTSecret    string
+	Environment  string
+	StateDir     string
+	NotifyToken  string
 }
 
 func Load() *Config {
@@ -29,6 +30,7 @@ func Load() *Config {
 		JWTSecret:   getEnv("JWT_SECRET", ""),
 		Environment: getEnv("ENVIRONMENT", "production"),
 		StateDir:    getEnv("STATE_DIR", "./state"),
+		NotifyToken: getEnv("NOTIFY_TOKEN", ""),
 	}
 }
 
