@@ -39,5 +39,4 @@ logs/
 docker-compose.override.yml
 
 # Database
-*.sql
 backup*.sql
