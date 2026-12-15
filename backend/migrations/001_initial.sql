@@ -12,8 +12,3 @@ CREATE TABLE IF NOT EXISTS users (
     INDEX idx_deleted_at (deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO users (username, email, password_hash, role) VALUES
-    ('admin', 'admin@example.com', '$2a$12$D3KPEJni6WxcMxKqIj4EI.dBojikLnY51Nx/vuKlRqqJSpjW8L89K', 'admin'),
-    ('user1', 'user1@example.com', '$2a$12$D3KPEJni6WxcMxKqIj4EI.dBojikLnY51Nx/vuKlRqqJSpjW8L89K', 'user'),
-    ('user2', 'user2@example.com', '$2a$12$D3KPEJni6WxcMxKqIj4EI.dBojikLnY51Nx/vuKlRqqJSpjW8L89K', 'user')
-ON DUPLICATE KEY UPDATE username=username;
