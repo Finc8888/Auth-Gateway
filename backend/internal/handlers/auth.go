@@ -22,49 +22,6 @@ func jsonError(w http.ResponseWriter, msg string, code int) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-func setAuthCookie(w http.ResponseWriter, token string) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     "auth_token",
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   false,
-		MaxAge:   86400,
-	})
-}
-
-func clearAuthCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     "auth_token",
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   false,
-		MaxAge:   -1,
-	})
-}
-
-func saveSession(db *sql.DB, userID int64, token string, r *http.Request) error {
-	hash := auth.TokenHash(token)
-	ip := r.RemoteAddr
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		ip = strings.Split(fwd, ",")[0]
-	}
-	ua := r.UserAgent()
-	if len(ua) > 512 {
-		ua = ua[:512]
-	}
-
-	_, err := db.Exec(
-		`INSERT INTO sessions (user_id, token_hash, ip, user_agent, expires_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-		userID, hash, ip, ua, time.Now().Add(24*time.Hour),
-	)
-	return err
-}
-
 func logAudit(db *sql.DB, userID *int64, action, target string, r *http.Request) {
 	ip := r.RemoteAddr
 	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
@@ -252,12 +209,12 @@ func Register(db *sql.DB, cfg *config.Config) http.HandlerFunc {
 				return
 			}
 
-			if err := saveSession(db, user.ID, token, r); err != nil {
+			if err := auth.SaveSession(db, user.ID, token, r); err != nil {
 				jsonError(w, "Failed to create session", http.StatusInternalServerError)
 				return
 			}
 
-			setAuthCookie(w, token)
+			auth.SetAuthCookie(w, token)
 		}
 
 		logAudit(db, &user.ID, "register", user.Email, r)
@@ -318,12 +275,12 @@ func Login(db *sql.DB, cfg *config.Config) http.HandlerFunc {
 			return
 		}
 
-		if err := saveSession(db, user.ID, token, r); err != nil {
+		if err := auth.SaveSession(db, user.ID, token, r); err != nil {
 			jsonError(w, "Failed to create session", http.StatusInternalServerError)
 			return
 		}
 
-		setAuthCookie(w, token)
+		auth.SetAuthCookie(w, token)
 		logAudit(db, &user.ID, "login", user.Email, r)
 
 		perms := getUserPermissions(db, user.ID)
@@ -360,7 +317,7 @@ func Verify(db *sql.DB, cfg *config.Config) http.HandlerFunc {
 
 		claims, err := auth.ParseToken(cookie.Value, cfg.JWTSecret)
 		if err != nil {
-			clearAuthCookie(w)
+			auth.ClearAuthCookie(w)
 			verifyRedirectToLogin(w, r)
 			return
 		}
@@ -372,7 +329,7 @@ func Verify(db *sql.DB, cfg *config.Config) http.HandlerFunc {
 			hash,
 		).Scan(&sessionID)
 		if err != nil {
-			clearAuthCookie(w)
+			auth.ClearAuthCookie(w)
 			verifyRedirectToLogin(w, r)
 			return
 		}
@@ -423,8 +380,8 @@ func Verify(db *sql.DB, cfg *config.Config) http.HandlerFunc {
 			if err == nil {
 				// Delete old session, create new one
 				db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, hash)
-				saveSession(db, user.ID, newToken, r)
-				setAuthCookie(w, newToken)
+				auth.SaveSession(db, user.ID, newToken, r)
+				auth.SetAuthCookie(w, newToken)
 			}
 		}
 
@@ -446,7 +403,7 @@ func Logout(db *sql.DB, cfg *config.Config) http.HandlerFunc {
 			}
 		}
 
-		clearAuthCookie(w)
+		auth.ClearAuthCookie(w)
 
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"message": "Logged out"})

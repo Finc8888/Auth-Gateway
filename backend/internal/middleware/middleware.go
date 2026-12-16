@@ -11,6 +11,7 @@ import (
 
 	"economicon/internal/auth"
 	"economicon/internal/config"
+	"economicon/internal/models"
 )
 
 type contextKey string
@@ -112,6 +113,25 @@ func RequireAuth(db *sql.DB, cfg *config.Config, next http.Handler) http.Handler
 		}
 
 		ctx := context.WithValue(r.Context(), claimsKey, claims)
+
+		// Sliding refresh: если токен истекает менее чем через 2 часа, выдаём новый.
+		// До этого момента сессия продлевалась только в Verify (forward_auth /admin/),
+		// из-за чего пользователь дашборда терял сессию ровно через 24 ч после входа.
+		if claims.ExpiresAt != nil && time.Until(claims.ExpiresAt.Time) < 2*time.Hour {
+			user := &models.User{
+				ID:       claims.UserID,
+				Username: claims.Username,
+				Email:    claims.Email,
+				Role:     claims.Role,
+			}
+			newToken, err := auth.SignToken(user, cfg.JWTSecret)
+			if err == nil {
+				auth.DeleteSessionByHash(db, hash)
+				auth.SaveSession(db, user.ID, newToken, r)
+				auth.SetAuthCookie(w, newToken)
+			}
+		}
+
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
