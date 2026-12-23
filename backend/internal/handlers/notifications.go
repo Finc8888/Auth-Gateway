@@ -121,7 +121,11 @@ func PostNotify(cfg *config.Config) http.HandlerFunc {
 		}
 
 		n := Notification{
-			ID:     time.Now().UnixNano(),
+			// ID в микросекундах, НЕ наносекундах: int64-нано (~1.8e18) >
+			// 2^53 — JS теряет точность, mark-read шлёт округлённый last_read,
+			// указатель навсегда отстаёт от max id → сервер вечно unread=1.
+			// Микро (~1.8e15) точно представимы double'ом до ~2311 года.
+			ID:     time.Now().UnixMicro(),
 			TS:     time.Now().UTC().Format(time.RFC3339),
 			Source: truncateStr(payload.Source, maxNotifySrc),
 			Title:  truncateStr(payload.Title, maxNotifyTitle),
